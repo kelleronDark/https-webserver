@@ -44,3 +44,7 @@ report.xml
 .env
 .env.*
 *.env
+
+logs/*.log
+configs/*.json
+.DS_Store

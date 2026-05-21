@@ -26,7 +26,8 @@ if __name__ == "__main__":
         raise RuntimeError("Критическая ошибка: конфигурация сервера пуста.")
 
     root_dir: str = str(config.server.get("root_dir", base_dir))
-    file_system: FileSystem = FileSystem(root_dir)
+    index_file: str = str(config.server.get("index_file", "index.html"))
+    file_system: FileSystem = FileSystem(root_dir, index_file)
 
     server: Server = Server(config, file_system=file_system)
     server.start_server()

@@ -17,7 +17,7 @@ class Config:
         self.logging: dict[str, Any] | None = None
 
         self._base_dir: str = base_dir
-        self._config_path: str = config_path
+        self._config_path: str = config_path  # различия?
 
     def process_config(self) -> None:
         """Читает JSON-файл и заполняет поля конфигурации.

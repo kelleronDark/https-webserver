@@ -1,3 +1,4 @@
+import argparse
 from logging import Logger
 from os import path
 
@@ -6,15 +7,24 @@ from http_server.file_system import FileSystem
 from http_server.server import Server, setup_logger
 
 
-def create_config_path(file_name: str) -> tuple[str, str]:
-    base_dir: str = path.abspath(path.dirname(__file__))
-    config_path: str = path.join(base_dir, file_name)
-    return config_path, base_dir
+def parse_arguments() -> argparse.Namespace:
+    """Парсит аргументы командной строки."""
+    parser = argparse.ArgumentParser(description="HTTP Server")
+    parser.add_argument(
+        "--config",
+        type=str,
+        default="configs/config.json",
+        help="Путь к файлу конфигурации",
+    )
+    return parser.parse_args()
 
 
 if __name__ == "__main__":
-    file_name: str = "config.json"
-    config_path, base_dir = create_config_path(file_name)
+    args: argparse.Namespace = parse_arguments()
+
+    config_path: str = path.abspath(args.config)
+    current_dir: str = path.dirname(__file__)
+    base_dir: str = path.abspath(path.dirname(current_dir))
 
     config: Config = Config(config_path, base_dir)
     config.process_config()

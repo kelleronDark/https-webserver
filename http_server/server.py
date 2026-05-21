@@ -131,6 +131,7 @@ class Server:
                 return
 
             request: Request = Request(buffer_bytes)
+            self.logger.info(f"Получен запрос: {request.method} {request.path}")
 
             if request.method == "POST":
                 request = self._read_body(request, client_sock)

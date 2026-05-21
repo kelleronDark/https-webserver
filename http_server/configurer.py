@@ -30,8 +30,8 @@ class Config:
 
         with open(self._config_path, encoding="utf-8") as config_file:
             config: dict[str, Any] = json.load(config_file)
-            for key, value in config.items():
-                setattr(self, key, value)
+            self.server = config.get("server")
+            self.logging = config.get("logging")
 
         self.create_config_path()
         self.create_logs_path()

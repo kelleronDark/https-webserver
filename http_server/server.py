@@ -49,6 +49,9 @@ class Server:
     маршрутизирует их по методам: GET/POST, и возвращает собранные HTTP-ответы.
     """
 
+    MAX_HEADERS_SIZE: int = 8192
+    MAX_BODY_SIZE: int = 10 * 1024 * 1024  # 10 MB
+
     def __init__(self, config: Config, file_system: FileSystem) -> None:
         """Инициализирует сетевые параметры сервера, подключает файловую систему"""
         if config.server is None:
@@ -204,20 +207,24 @@ class Server:
         """
         buffer_bytes: bytes = b""
         while True:
+            if len(buffer_bytes) > self.MAX_HEADERS_SIZE:
+                raise ValueError("Очень много заголовков")
+
             data: bytes = client_sock.recv(1024)
             if not data:
                 self.logger.info("Клиент отключился")
                 break
 
             buffer_bytes += data
-            if b"\r\n\r\n" in buffer_bytes:
+            search_start: int = max(0, len(buffer_bytes) - len(data) - 3)
+
+            if buffer_bytes.find(b"\r\n\r\n", search_start) != -1:
                 self.logger.info("Заголовки получены полностью")
                 break
 
         return buffer_bytes
 
-    @staticmethod
-    def _read_body(request: Request, client_sock: socket.socket) -> Request:
+    def _read_body(self, request: Request, client_sock: socket.socket) -> Request:
         """Вычисляет оставшийся размер тела и дочитывает недостающую часть из сокета
         порционно и строго по Content-Length."""
         content_length: int = int(request.headers.get("content-length", 0))
@@ -225,6 +232,9 @@ class Server:
 
         if already_read >= content_length:
             return request
+
+        if content_length > self.MAX_BODY_SIZE:
+            raise ValueError("Очень большое тело запроса")
 
         body_bytes: bytes = b""
         while already_read < content_length:

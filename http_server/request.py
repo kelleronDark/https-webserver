@@ -8,7 +8,7 @@ class Request:
     def __init__(self, buffer_bytes: bytes) -> None:
         """Инициализирует объект запроса и запускает парсинг заголовков."""
         buffer_parts: list[bytes] = buffer_bytes.split(b"\r\n\r\n", 1)
-        headers_part: str = buffer_parts[0].decode("utf-8")
+        headers_part: str = buffer_parts[0].decode("latin-1")
         self.body: bytes = buffer_parts[1] if len(buffer_parts) > 1 else b""
 
         self.method: str = ""

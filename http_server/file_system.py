@@ -19,6 +19,8 @@ class FileSystem:
     корневой директории
     """  # noqa: RUF002
 
+    MAX_POST_DEPTH: int = 2
+
     def __init__(self, root_dir: str, index_file: str) -> None:
         """Инициализирует файловую систему и кэширует путь к корню."""
         self._root_dir: str = root_dir
@@ -57,7 +59,15 @@ class FileSystem:
             body_bytes = data
 
         abs_full_path: str = self._get_abs_full_path(web_path)
-        makedirs(path.dirname(abs_full_path), exist_ok=True)
+        target_dir: str = path.dirname(abs_full_path)
+
+        if not path.exists(target_dir):
+            if self._exceeds_max_depth(target_dir):
+                raise PermissionError(
+                    f"Запрещено создание слишком глубокой структуры директорий "
+                    f"(максимум: {self.MAX_POST_DEPTH})"
+                )
+            makedirs(target_dir, exist_ok=True)
 
         with open(abs_full_path, "wb") as f:
             f.write(body_bytes)
@@ -124,3 +134,13 @@ class FileSystem:
             raise PermissionError(f"Обнаружена попытка обхода директории: {abs_full_path}")
 
         return abs_full_path
+
+    def _exceeds_max_depth(self, target_dir: str) -> bool:
+        """Проверяет, превышает ли глубина целевой директории установленный лимит."""
+        rel_path: str = path.relpath(target_dir, self._abs_root_dir)
+        rel_path_parts: list[str] = rel_path.split(path.sep)
+
+        clean_parts: list[str] = [part for part in rel_path_parts if part and part != "."]
+        current_depth: int = len(clean_parts)
+
+        return current_depth > self.MAX_POST_DEPTH

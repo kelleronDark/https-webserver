@@ -68,7 +68,14 @@ class Server:
         """Создает, настраивает и подготавливает слушающий TCP-сокет сервера."""
         serv_sock: socket.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM, proto=0)
         serv_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        serv_sock.bind((self.host, self.port))
+
+        try:
+            serv_sock.bind((self.host, self.port))
+        except OSError as e:
+            self.logger.critical(f"Не удалось занять адрес {self.host}:{self.port}: {e}")  # noqa: RUF001
+            serv_sock.close()
+            raise SystemExit(1) from e
+
         serv_sock.listen(10)
         return serv_sock
 
@@ -125,7 +132,12 @@ class Server:
                 content_type=content_type,
                 body=body_bytes,
             )
-            client_sock.sendall(response.to_bytes())
+            try:
+                client_sock.sendall(response.to_bytes())
+            except OSError as e:
+                self.logger.warning(
+                    f"Не удалось отправить HTTP-ответ {status_code}, клиент разорвал соединение: {e}"  # noqa: RUF001
+                )
 
         try:
             buffer_bytes: bytes = self._read_headers(client_sock)
@@ -212,8 +224,7 @@ class Server:
 
             data: bytes = client_sock.recv(1024)
             if not data:
-                self.logger.info("Клиент отключился")
-                break
+                raise ValueError("Клиент разорвал соединение до завершения передачи заголовков")
 
             buffer_bytes += data
             search_start: int = max(0, len(buffer_bytes) - len(data) - 3)
@@ -241,7 +252,8 @@ class Server:
             to_read: int = content_length - already_read
             data: bytes = client_sock.recv(min(to_read, 1024))
             if not data:
-                break
+                raise ValueError("Передача тела запроса прервана клиентом")
+
             body_bytes += data
             already_read += len(data)
 

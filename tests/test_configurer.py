@@ -50,7 +50,7 @@ def test_config_missing_server(tmp_path: Path) -> None:
 
     config = Config(config_path=str(config_file), base_dir=str(base_dir))
 
-    with pytest.raises(KeyError, match="Внимание: Конфигурация 'server'! отсутствует"):
+    with pytest.raises(ValueError, match="Внимание: Конфигурация 'server'! отсутствует"):
         config.process_config()
 
 

@@ -77,7 +77,7 @@ class FileSystem:
         try:
             items: list[str] = listdir(abs_full_path)
         except OSError as e:
-            raise PermissionError("Не удалось прочитать каталог") from e  # noqa: RUF001
+            raise OSError(f"Не удалось прочитать содержимое каталога: {abs_full_path}") from e  # noqa: RUF001
 
         clean_path: str = "/" + web_path.strip("/")
         h1_path: str = clean_path if clean_path == "/" else clean_path + "/"
@@ -119,7 +119,9 @@ class FileSystem:
 
         try:
             mtime: float = path.getmtime(abs_item_path)
-            date_time: str = datetime.datetime.fromtimestamp(mtime).strftime("%d-%b-%Y %H:%M")
+            date_time: str = datetime.datetime.fromtimestamp(mtime, tz=datetime.UTC).strftime(
+                "%d-%b-%Y %H:%M"
+            )
         except OSError:
             date_time = "-"
 

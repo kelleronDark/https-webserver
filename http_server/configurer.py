@@ -28,10 +28,13 @@ class Config:
         if not path.exists(self._config_path):
             raise FileNotFoundError(f"Внимание: Файл конфигурации не найден: {self._config_path}")
 
-        with open(self._config_path, encoding="utf-8") as config_file:
-            config: dict[str, Any] = json.load(config_file)
-            self.server = config.get("server")
-            self.logging = config.get("logging")
+        try:
+            with open(self._config_path, encoding="utf-8") as config_file:
+                config: dict[str, Any] = json.load(config_file)
+                self.server = config.get("server")
+                self.logging = config.get("logging")
+        except (json.JSONDecodeError, OSError) as e:
+            raise RuntimeError(f"Критическая ошибка при чтении конфигурации: {e}") from e
 
         self.create_config_path()
         self.create_logs_path()
@@ -39,18 +42,18 @@ class Config:
     def create_config_path(self) -> None:
         """Проверяет секцию 'server' и преобразует 'root_dir' в абсолютный путь к серверу."""
         if not self.server or not isinstance(self.server, dict):
-            raise KeyError("Внимание: Конфигурация 'server'! отсутствует")
+            raise ValueError("Внимание: Конфигурация 'server'! отсутствует")
 
         raw_root: Any | None = self.server.get("root_dir")
         if raw_root:
             full_root_path = path.abspath(path.join(self._base_dir, raw_root))
-            if not full_root_path.startswith(self._base_dir):
+            if path.commonpath([full_root_path, self._base_dir]) != self._base_dir:
                 raise PermissionError(
                     f"Обнаружена попытка выйти за пределы директории проекта для root_dir: '{full_root_path}'"
                 )
             self.server["root_dir"] = full_root_path
         else:
-            raise KeyError("Внимание: Конфигурация 'root_dir'! отсутствует")
+            raise ValueError("Внимание: Конфигурация 'root_dir'! отсутствует")
 
     def create_logs_path(self) -> None:
         """Проверяет секцию 'logging' и преобразует 'file' в абсолютный путь к лог-файлу,
@@ -66,7 +69,7 @@ class Config:
         log_file_name: Any | None = self.logging.get("file")
         if log_file_name:
             full_log_path: str = path.abspath(path.join(self._base_dir, log_file_name))
-            if not full_log_path.startswith(self._base_dir):
+            if path.commonpath([full_log_path, self._base_dir]) != self._base_dir:
                 raise PermissionError(
                     f"Обнаружена попытка выйти за пределы директории проекта: '{full_log_path}'"
                 )

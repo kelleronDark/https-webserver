@@ -1,9 +1,10 @@
 class Response:
-    """Представляет собой HTTP-ответ сервера.
+    """Представляет собой метаданные HTTP-ответа сервера.
 
-    Хранит в себе все компоненты ответа: стартовую строку, заголовки и тело,
-    и отвечает за их сборку в байтовую строку для отправки по сети.
-    """  # noqa: RUF002
+    Хранит параметры стартовой строки и заголовков,
+    и отвечает за их сборку в байтовую строку готовую к отправке в сокет
+    перед последующей трансляцией payload потока.
+    """
 
     def __init__(
         self,
@@ -11,7 +12,7 @@ class Response:
         status_code: int,
         status_text: str,
         content_type: str,
-        body: bytes,
+        content_length: int,
         headers: dict[str, str] | None = None,
     ) -> None:
         """Инициалзирует компоненты HTTP-ответа."""
@@ -19,18 +20,17 @@ class Response:
         self._status_code: int = status_code
         self._status_text: str = status_text
         self._content_type: str = content_type
-        self._body: bytes = body
+        self._content_length: int = content_length
         self._headers: dict[str, str] = headers if headers is not None else {}
 
     def to_bytes(self) -> bytes:
-        """Преобразует объект ответа в полноценную байтовую строку стандарта HTTP.
+        """Преобразует метаданные ответа в байтовую строку стандарта HTTP.
 
-        Формирует стартовую строку, рассчитывает и добавляет
-        заголовки 'Content-Length' и 'Content-Type', кодирует заголовки
-        в UTF-8 и склеивает их с бинарным телом ответа.
-        """  # noqa: RUF002
+        Формирует стартовую строку, внедряет обязательные заголовки
+        'Content-Length' и 'Content-Type', кодирует структуру в UTF-8.
+        """
         headers_copy: dict[str, str] = self._headers.copy()
-        headers_copy["Content-Length"] = str(len(self._body))
+        headers_copy["Content-Length"] = str(self._content_length)
         headers_copy["Content-Type"] = self._content_type
 
         res_string: str = f"{self._version} {self._status_code} {self._status_text}\r\n"
@@ -40,5 +40,4 @@ class Response:
 
         res_string += "\r\n"
 
-        headers_bytes: bytes = res_string.encode("utf-8")
-        return headers_bytes + self._body
+        return res_string.encode("utf-8")

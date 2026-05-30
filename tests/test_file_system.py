@@ -2,7 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from http_server.file_system import FileSystem
+from http_server.file_system import FileResource, FileSystem
+
+
+def read_content(resource: FileResource) -> str:
+    return b"".join(resource.content_stream).decode("utf-8")
 
 
 def test_file_system_write_file(tmp_path: Path) -> None:
@@ -12,7 +16,7 @@ def test_file_system_write_file(tmp_path: Path) -> None:
     file_system = FileSystem(str(base_dir), "index.html")
     web_path = "file.txt"
 
-    file_system.write_file(web_path, "hello")
+    file_system.write_file(web_path, [b"hello"])
 
     actual_file = base_dir / "file.txt"
     assert actual_file.exists()
@@ -26,13 +30,14 @@ def test_file_system_read_file(tmp_path: Path) -> None:
     file_system = FileSystem(str(base_dir), "index.html")
     web_path = "cool_image.png"
     data = "it works bitch!"
+    length = len(data.encode("utf-8"))
 
-    file_system.write_file(web_path, data)
+    file_system.write_file(web_path, [data.encode("utf-8")])
 
-    content, content_type = file_system.read_file(web_path)
-
-    assert content_type == "image/png"
-    assert content.decode("utf-8") == data
+    resource: FileResource = file_system.read_file(web_path)
+    assert resource.content_type == "image/png"
+    assert resource.content_length == length
+    assert read_content(resource) == data
 
 
 def test_file_system_path_defense(tmp_path: Path) -> None:
@@ -71,10 +76,10 @@ def test_file_system_directory_with_index_file(tmp_path: Path) -> None:
 
     file_system = FileSystem(str(base_dir), index_file)
 
-    content, content_type = file_system.read_file("dogs")
+    resource: FileResource = file_system.read_file("dogs")
 
-    assert content_type == "text/html; charset=utf-8"
-    assert content.decode("utf-8") == "dogs dogs dogs"
+    assert resource.content_type == "text/html; charset=utf-8"
+    assert read_content(resource) == "dogs dogs dogs"
 
 
 def test_file_system_directory_without_index_file_so_autoindex(tmp_path: Path) -> None:
@@ -86,10 +91,10 @@ def test_file_system_directory_without_index_file_so_autoindex(tmp_path: Path) -
 
     file_system = FileSystem(str(base_dir), "index.html")
 
-    content, content_type = file_system.read_file("/")
+    resource: FileResource = file_system.read_file("/")
+    html_str = read_content(resource)
 
-    html_str = content.decode("utf-8")
-    assert content_type == "text/html; charset=utf-8"
+    assert resource.content_type == "text/html; charset=utf-8"
     assert "<html>" in html_str
     assert "1.jpg" in html_str
     assert "2.txt" in html_str

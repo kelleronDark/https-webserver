@@ -69,7 +69,7 @@ def test_config_path_protection(tmp_path: Path) -> None:
 
     with pytest.raises(
         PermissionError,
-        match="Обнаружена попытка выйти за пределы директории проекта для root_dir:",
+        match="Обнаружена попытка выйти за пределы директории проекта:",
     ):
         config.process_config()
 

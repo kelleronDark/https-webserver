@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -38,14 +39,28 @@ def test_server_process_get_request() -> Generator[None]:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    time.sleep(1.5)
 
     try:
+        start_time = time.time()
+        timeout = 5.0
+        server_ready = False
+
+        while time.time() - start_time < timeout:
+            try:
+                with socket.create_connection(("127.0.0.1", 8085), timeout=0.1):
+                    server_ready = True
+                    break
+            except (OSError, ConnectionRefusedError):
+                time.sleep(0.1)
+
+        if not server_ready:
+            raise RuntimeError("Тестовый сервер не запустился за отведенные 5 секунд")
+
         yield
+
     finally:
         server_process.terminate()
         server_process.wait()
-
         if os.path.exists(CONFIG_PATH):
             os.remove(CONFIG_PATH)
 

@@ -60,14 +60,14 @@ def test_parse_headers_post_request() -> None:
 
 def test_parse_empty_body() -> None:
     request = Request(GET_REQUEST_BYTES)
-    actual_body = request.body.decode("utf-8")
+    actual_body = request.initial_body.decode("utf-8")
     assert actual_body == ""
 
 
 def test_parse_body_with_content_length() -> None:
     request = Request(POST_REQUEST_BYTES)
     expected_body = '{"name":"Alex","email":"alex@mail.ru"}'
-    actual_body = request.body.decode("utf-8")
+    actual_body = request.initial_body.decode("utf-8")
     assert actual_body == expected_body
 
 

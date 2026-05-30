@@ -15,6 +15,7 @@ class Config:
         """Инициализирует объект конфигурации и вычисляет базовый путь проекта."""
         self.server: dict[str, Any] | None = None
         self.logging: dict[str, Any] | None = None
+        self.ssl_config: dict[str, Any] | None = None
 
         self._base_dir: str = base_dir
         self._config_path: str = config_path
@@ -38,19 +39,17 @@ class Config:
 
         self.create_config_path()
         self.create_logs_path()
+        self.ssl_config = self.create_ssl_paths()
 
     def create_config_path(self) -> None:
         """Проверяет секцию 'server' и преобразует 'root_dir' в абсолютный путь к серверу."""
         if not self.server or not isinstance(self.server, dict):
             raise ValueError("Внимание: Конфигурация 'server'! отсутствует")
 
-        raw_root: Any | None = self.server.get("root_dir")
+        raw_root: str | None = self.server.get("root_dir")
         if raw_root:
             full_root_path = path.abspath(path.join(self._base_dir, raw_root))
-            if path.commonpath([full_root_path, self._base_dir]) != self._base_dir:
-                raise PermissionError(
-                    f"Обнаружена попытка выйти за пределы директории проекта для root_dir: '{full_root_path}'"
-                )
+            self._check_is_full_path_safe(full_root_path)
             self.server["root_dir"] = full_root_path
         else:
             raise ValueError("Внимание: Конфигурация 'root_dir'! отсутствует")
@@ -66,18 +65,48 @@ class Config:
             print("Внимание: Конфигурация 'logging' не указана!")
             return
 
-        log_file_name: Any | None = self.logging.get("file")
+        log_file_name: str | None = self.logging.get("file")
         if log_file_name:
             full_log_path: str = path.abspath(path.join(self._base_dir, log_file_name))
-            if path.commonpath([full_log_path, self._base_dir]) != self._base_dir:
-                raise PermissionError(
-                    f"Обнаружена попытка выйти за пределы директории проекта: '{full_log_path}'"
-                )
-
+            self._check_is_full_path_safe(full_log_path)
             self.logging["file"] = full_log_path
 
             log_dir: str = path.dirname(full_log_path)
             if not path.exists(log_dir):
-                makedirs(log_dir)
+                makedirs(log_dir, exist_ok=True)
         else:
             print("Внимание: Путь к логам не указан в конфигурации!")
+
+    def create_ssl_paths(self) -> dict[str, Any] | None:
+        """Проверяет секцию 'server', находит 'ssl', приводит пути к сертификатам
+        к абсолютным системным путям, защищает от выхода за пределы проекта.
+        """
+        if not self.server or not isinstance(self.server, dict):
+            return None
+
+        ssl_config: dict[str, Any] = self.server.get("ssl", {})
+        if not ssl_config or not isinstance(ssl_config, dict):
+            return None
+
+        if not ssl_config.get("enabled", False):
+            return None
+
+        for parameter in ("cert", "key"):
+            raw_path: str | None = ssl_config.get(parameter)
+            if raw_path:
+                full_path: str = path.abspath(path.join(self._base_dir, raw_path))
+                self._check_is_full_path_safe(full_path)
+                ssl_config[parameter] = full_path
+            else:
+                raise ValueError(
+                    f"Параметр SSL '{parameter}' обязателен, если включен режим HTTPS!"
+                )
+
+        return ssl_config
+
+    def _check_is_full_path_safe(self, full_path: str) -> None:
+        """Проверяет абсолютный путь на вхождение в базовую директорию проекта."""
+        if path.commonpath([full_path, self._base_dir]) != self._base_dir:
+            raise PermissionError(
+                f"Обнаружена попытка выйти за пределы директории проекта: '{full_path}'"
+            )

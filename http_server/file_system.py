@@ -1,4 +1,7 @@
 import datetime
+import hashlib
+from collections.abc import Generator, Iterable
+from dataclasses import dataclass
 from os import listdir, makedirs, path
 
 MIME_TYPES: dict[str, str] = {
@@ -12,52 +15,91 @@ MIME_TYPES: dict[str, str] = {
 }
 
 
+@dataclass(frozen=True)
+class FileResource:
+    """Содержит открытый поток данных файла и его неизменяемые метаданные."""  # noqa: RUF002
+
+    content_stream: Iterable[bytes]
+    content_length: int
+    content_type: str
+    etag: str
+
+
 class FileSystem:
     """Компонент для безопасной работы с локальными файлами сервера.
 
-    Обеспечивает чтение и запись файлов внутри строго ограниченной
+    Обеспечивает чтение, запись и автоиндексацию файлов внутри строго ограниченной
     корневой директории
     """  # noqa: RUF002
 
     MAX_POST_DEPTH: int = 2
 
     def __init__(self, root_dir: str, index_file: str) -> None:
-        """Инициализирует файловую систему и кэширует путь к корню."""
+        """Инициализирует файловую систему, вычисляет и кэширует путь к корню."""
         self._root_dir: str = root_dir
         self._abs_root_dir: str = path.abspath(self._root_dir)
         self._index_file: str = index_file
 
-    def read_file(self, web_path: str) -> tuple[bytes, str]:
-        """Возвращает содержимое файла в байтах и определяет его MIME-тип."""  # noqa: RUF002
+    def read_file(self, web_path: str) -> FileResource:
+        """Находит локальный ресурс по веб-пути, определяет его тип, возвращает FileResource.
+
+        Преобразует веб-путь в безопасный абсолютный путь на диске. Если путь указывает на директорию:
+        ищет индексный файл. Если такого файла нет, генерирует автоиндекс.
+        Если путь указывает на файл, рассчитывает его ETag (хэш) по метаданным.
+        Работает в потоковом режиме (чтение файла чанками)"""  # noqa: RUF002
         abs_full_path: str = self._get_abs_full_path(web_path)
 
         if not path.exists(abs_full_path):
             raise FileNotFoundError(f"Файл по пути {abs_full_path} не найден!")
 
         if path.isdir(abs_full_path):
-            potential_index = path.join(abs_full_path, self._index_file)
+            potential_index: str = path.join(abs_full_path, self._index_file)
             if path.exists(potential_index) and path.isfile(potential_index):
                 abs_full_path = potential_index
             else:
-                return self._generate_autoindex(abs_full_path, web_path)
+                html_bytes, content_type = self._generate_autoindex(abs_full_path, web_path)
+                page_hash: str = hashlib.sha256(html_bytes).hexdigest()
+                return FileResource(
+                    content_stream=[html_bytes],
+                    content_length=len(html_bytes),
+                    content_type=content_type,
+                    etag=page_hash,
+                )
 
+        _, ext = path.splitext(abs_full_path)
+        content_type = MIME_TYPES.get(ext.lower(), "application/octet-stream")
+        file_size: int = path.getsize(abs_full_path)
+        file_hash: str = self._get_file_hash(abs_full_path, file_size)
+
+        return FileResource(
+            content_stream=self._read_file_chunks(abs_full_path),
+            content_length=file_size,
+            content_type=content_type,
+            etag=file_hash,
+        )
+
+    @staticmethod
+    def _read_file_chunks(abs_full_path: str, chunk_size: int = 65536) -> Generator[bytes]:
+        """Потоково читает файл с диска блоками одинакового размера."""  # noqa: RUF002
         with open(abs_full_path, "rb") as f:
-            _, ext = path.splitext(abs_full_path)
-            content_type: str = MIME_TYPES.get(ext.lower(), "application/octet-stream")
+            while True:
+                chunk: bytes = f.read(chunk_size)
+                if not chunk:
+                    break
+                yield chunk
 
-            bytes_data: bytes = f.read()
-            return bytes_data, content_type
+    @staticmethod
+    def _get_file_hash(abs_full_path: str, file_size: int) -> str:
+        """Генерирует хэш ETag на основе метаданных файла."""
+        mtime: float = path.getmtime(abs_full_path)
+        return f"{int(mtime)}-{file_size}"
 
-    def write_file(self, web_path: str, data: bytes | str) -> None:
-        """Записывает бинарные или текстовые данные в файл.
+    def write_file(self, web_path: str, data_stream: Iterable[bytes]) -> None:
+        """Потоково записывает тело запроса в файл на диске.
 
-        Если необходимые поддиректории отсутствуют, они будут созданы автоматически.
+        Если необходимые поддиректории отсутствуют, они будут созданы автоматически
+        и проверены на вложенность.
         """
-        if isinstance(data, str):
-            body_bytes: bytes = data.encode("utf-8")
-        else:
-            body_bytes = data
-
         abs_full_path: str = self._get_abs_full_path(web_path)
         target_dir: str = path.dirname(abs_full_path)
 
@@ -70,7 +112,8 @@ class FileSystem:
             makedirs(target_dir, exist_ok=True)
 
         with open(abs_full_path, "wb") as f:
-            f.write(body_bytes)
+            for chunk in data_stream:
+                f.write(chunk)
 
     def _generate_autoindex(self, abs_full_path: str, web_path: str) -> tuple[bytes, str]:
         """Автоматически индексирует каталог и собирает HTML со списком файлов."""  # noqa: RUF002

@@ -138,10 +138,9 @@ class Server:
                                 continue
                             self.active_connections[ip] = connections_per_ip + 1
 
-                        client_sock.settimeout(self.request_timeout)
-                        self.logger.info(f"Подключение от {client_addr}")
-
                         try:
+                            client_sock.settimeout(self.request_timeout)
+                            self.logger.info(f"Подключение от {client_addr}")
                             executor.submit(self._handle_client, client_sock, client_addr)
                         except Exception:
                             self._deactivate_connection(ip)

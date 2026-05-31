@@ -46,12 +46,15 @@ class Request:
     def _parse_path_and_query(raw_path: str) -> tuple[str, dict[str, str]]:
         """Разделяет сырой URL-путь и query parameters,
         также нормализует путь (в т.ч. схлопывает множественные слэши)"""
+        import urllib.parse
+
         if "?" not in raw_path:
             path_str = raw_path
             query_string = ""
         else:
             path_str, query_string = raw_path.split("?", 1)
 
+        path_str = urllib.parse.unquote(path_str)
         normalized_path: str = "/" + path_str.lstrip("/")
         while "//" in normalized_path:
             normalized_path = normalized_path.replace("//", "/")
@@ -60,6 +63,8 @@ class Request:
         for pair in query_string.split("&"):
             if "=" in pair:
                 key, value = pair.split("=", 1)
-                params[key.strip()] = value.strip()
+                k = urllib.parse.unquote(key.strip())
+                v = urllib.parse.unquote(value.strip())
+                params[k] = v
 
         return normalized_path, params

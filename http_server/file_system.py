@@ -13,6 +13,7 @@ MIME_TYPES: dict[str, str] = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".json": "application/json",
+    ".txt": "text/plain; charset=utf-8",
 }
 
 
@@ -56,7 +57,7 @@ class FileSystem:
         if path.isdir(abs_full_path):
             potential_index: str = path.join(abs_full_path, self._index_file)
             if path.exists(potential_index) and path.isfile(potential_index):
-                abs_full_path = potential_index
+                abs_full_path = self._get_abs_full_path(path.join(web_path, self._index_file))
             else:
                 html_bytes, content_type = self._generate_autoindex(abs_full_path, web_path)
                 page_hash: str = hashlib.sha256(html_bytes).hexdigest()
@@ -126,6 +127,8 @@ class FileSystem:
         """Автоматически индексирует каталог и собирает HTML со списком файлов."""  # noqa: RUF002
         try:
             items: list[str] = listdir(abs_full_path)
+        except PermissionError as e:
+            raise PermissionError(f"Доступ запрещён к каталогу: {abs_full_path}") from e
         except OSError as e:
             raise OSError(f"Не удалось прочитать содержимое каталога: {abs_full_path}") from e  # noqa: RUF001
 

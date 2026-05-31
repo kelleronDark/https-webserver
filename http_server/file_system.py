@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+import html
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 from os import listdir, makedirs, path
@@ -37,7 +38,7 @@ class FileSystem:
     def __init__(self, root_dir: str, index_file: str) -> None:
         """Инициализирует файловую систему, вычисляет и кэширует путь к корню."""
         self._root_dir: str = root_dir
-        self._abs_root_dir: str = path.abspath(self._root_dir)
+        self._abs_root_dir: str = path.realpath(self._root_dir)
         self._index_file: str = index_file
 
     def read_file(self, web_path: str) -> FileResource:
@@ -130,9 +131,11 @@ class FileSystem:
 
         clean_path: str = "/" + web_path.strip("/")
         h1_path: str = clean_path if clean_path == "/" else clean_path + "/"
+        escaped_h1: str = html.escape(h1_path)
+
         html_rows: str = (
-            f"<html>\n<head><title>Index of {h1_path}</title></head>\n"
-            f"<body>\n<h1>Index of {h1_path}</h1><hr><table>"
+            f"<html>\n<head><title>Index of {escaped_h1}</title></head>\n"
+            f"<body>\n<h1>Index of {escaped_h1}</h1><hr><table>"
         )
 
         if abs_full_path != self._abs_root_dir:
@@ -174,12 +177,13 @@ class FileSystem:
         except OSError:
             date_time = "-"
 
-        return f'<tr><td><a href="{row_object}">{row_object}</a></td><td>{date_time}</td><td>{size}</td></tr>\n'
+        escaped_object = html.escape(row_object)
+        return f'<tr><td><a href="{escaped_object}">{escaped_object}</a></td><td>{date_time}</td><td>{size}</td></tr>\n'
 
     def _get_abs_full_path(self, web_path: str) -> str:
         """Проверяет веб-путь на безопасность и преобразует его в абсолютный системный путь"""  # noqa: RUF002
         full_path: str = path.join(self._root_dir, web_path.lstrip("/"))
-        abs_full_path: str = path.abspath(full_path)
+        abs_full_path: str = path.realpath(full_path)
 
         if path.commonpath([abs_full_path, self._abs_root_dir]) != self._abs_root_dir:
             raise PermissionError(f"Обнаружена попытка обхода директории: {abs_full_path}")

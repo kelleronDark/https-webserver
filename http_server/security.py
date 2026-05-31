@@ -1,6 +1,7 @@
 import base64
 import binascii
 import logging
+import posixpath
 import ssl
 from typing import Any
 
@@ -86,13 +87,10 @@ class SecurityManager:
         return True
 
     def _is_protected_path(self, path: str) -> bool:
+        normalized_path: str = posixpath.normpath(path)
+        path_parts = [p for p in normalized_path.split("/") if p]
         for route in self.protected_routes:
-            if path == route:
+            route_parts = [r for r in route.split("/") if r]
+            if path_parts[: len(route_parts)] == route_parts:
                 return True
-            if route.endswith("/"):
-                if path.startswith(route):
-                    return True
-            else:
-                if path.startswith(route + "/"):
-                    return True
         return False

@@ -122,7 +122,10 @@ class Server:
                     try:
                         client_sock, client_addr = serv_sock.accept()
                     except OSError as e:
+                        if serv_sock.fileno() == -1:
+                            break
                         self.logger.critical(f"Временный сбой при приеме соединения: {e}")
+                        time.sleep(0.1)
                         continue
 
                     try:
@@ -137,7 +140,12 @@ class Server:
 
                         client_sock.settimeout(self.request_timeout)
                         self.logger.info(f"Подключение от {client_addr}")
-                        executor.submit(self._handle_client, client_sock, client_addr)
+
+                        try:
+                            executor.submit(self._handle_client, client_sock, client_addr)
+                        except Exception:
+                            self._deactivate_connection(ip)
+                            raise
 
                     except Exception as e:  # noqa: BLE001
                         self.logger.error(f"Критическая ошибка при приёме соединения: {e}")
@@ -415,6 +423,9 @@ class Server:
 
         read_body: bytes = request.initial_body
         if read_body:
+            if already_read > content_length:
+                yield read_body[:content_length]
+                return
             yield read_body
 
         while already_read < content_length:

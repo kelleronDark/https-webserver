@@ -335,7 +335,7 @@ class Server:
             try:
                 resource = self.file_system.read_file(path)
                 file_hash = resource.etag
-                client_hash = request.headers.get("If-None-Match", "").strip('"')
+                client_hash = request.headers.get("if-none-match", "").strip('"')
 
                 if file_hash is not None and client_hash == file_hash:
                     self.logger.info(f"Файл {path} не изменился, хэш: {file_hash}")

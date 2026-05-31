@@ -101,8 +101,15 @@ class FileSystem:
         и проверены на вложенность.
         """
         abs_full_path: str = self._get_abs_full_path(web_path)
-        target_dir: str = path.dirname(abs_full_path)
 
+        if web_path.endswith("/") or (path.exists(abs_full_path) and path.isdir(abs_full_path)):
+            raise PermissionError(f"Запрещено выполнять POST-запрос на путь директории: {web_path}")
+
+        file_name: str = path.basename(abs_full_path)
+        if file_name == self._index_file:
+            raise PermissionError(f"Запрещено изменять главный индексный файл: {self._index_file}")
+
+        target_dir: str = path.dirname(abs_full_path)
         if not path.exists(target_dir):
             if self._exceeds_max_depth(target_dir):
                 raise PermissionError(

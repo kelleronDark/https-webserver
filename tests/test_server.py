@@ -9,11 +9,11 @@ from collections.abc import Generator
 import pytest
 import requests
 
-TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
-ROOT_DIR = os.path.dirname(TESTS_DIR)
-CONFIG_DIR = os.path.join(ROOT_DIR, "configs")
-CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
-LOG_PATH = os.path.join(ROOT_DIR, "logs", "test_server.log")
+TESTS_DIR: str = os.path.dirname(os.path.abspath(__file__))
+ROOT_DIR: str = os.path.dirname(TESTS_DIR)
+CONFIG_DIR: str = os.path.join(ROOT_DIR, "configs")
+CONFIG_PATH: str = os.path.join(CONFIG_DIR, "config.json")
+LOG_PATH: str = os.path.join(ROOT_DIR, "logs", "test_server.log")
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -26,6 +26,7 @@ def test_server_process_get_request() -> Generator[None]:
             "port": 8085,
             "root_dir": "tests/",
             "index_file": "index.html",
+            "auth": {"protected_routes": ["/secret"], "users": {"admin": "fucking_password"}},
         },
         "logging": {"level": "INFO", "file": "logs/test_server.log"},
     }
@@ -101,6 +102,92 @@ def test_server_non_existent_file() -> None:
     with open(LOG_PATH, encoding="utf-8") as f:
         logs = f.read()
         assert "WARNING" in logs
+
+
+def test_basic_auth() -> None:
+    protected_url = "http://127.0.0.1:8085/secret_victoria"
+    unauth_response = requests.get(protected_url, timeout=5)
+
+    assert unauth_response.status_code == 401
+    assert "WWW-Authenticate" in unauth_response.headers
+
+    wrong_auth_response = requests.get(protected_url, auth=("admin", "wrong_pass"), timeout=5)
+    assert wrong_auth_response.status_code == 401
+
+    valid_auth_response = requests.get(protected_url, auth=("admin", "fucking_password"), timeout=5)
+    assert valid_auth_response.status_code == 404
+
+
+def test_post_file_upload() -> None:
+    upload_url = "http://127.0.0.1:8085/uploaded_file.txt"
+    payload_text = "Content parsed by chunks parsed by chunks parsed by chunks!!!" * 100
+    target_file_path = os.path.join(TESTS_DIR, "uploaded_file.txt")
+
+    try:
+        response = requests.post(upload_url, data=payload_text.encode("utf-8"), timeout=5)
+        assert response.status_code == 201
+
+        assert os.path.exists(target_file_path)
+
+        with open(target_file_path, encoding="utf-8") as f:
+            saved_content = f.read()
+            assert saved_content == payload_text
+
+    finally:
+        if os.path.exists(target_file_path):
+            os.remove(target_file_path)
+
+
+def test_etag_hash_not_modified() -> None:
+    filename = "etag_not_modified.txt"
+    target_file_path = os.path.join(TESTS_DIR, filename)
+    url = f"http://127.0.0.1:8085/{filename}"
+    payload_text = "Hello"
+
+    try:
+        response_post = requests.post(url, data=payload_text.encode("utf-8"), timeout=5)
+        assert response_post.status_code == 201
+
+        response_1 = requests.get(url, timeout=5)
+        assert response_1.status_code == 200
+        etag = response_1.headers.get("ETag")
+        assert etag is not None
+
+        headers = {"If-None-Match": etag}
+        response_2 = requests.get(url, headers=headers, timeout=5)
+
+        assert response_2.status_code == 304
+        assert response_2.text == ""
+
+    finally:
+        if os.path.exists(target_file_path):
+            os.remove(target_file_path)
+
+
+def test_etag_hash_modified() -> None:
+    filename = "etag_modified.txt"
+    target_file_path = os.path.join(TESTS_DIR, filename)
+    url = f"http://127.0.0.1:8085/{filename}"
+
+    try:
+        requests.post(url, data=b"Hello", timeout=5)
+
+        response_1 = requests.get(url, timeout=5)
+        assert response_1.status_code == 200
+        etag = response_1.headers.get("ETag")
+        assert etag is not None
+
+        requests.post(url, data=b"GOODBYE", timeout=5)
+
+        headers = {"If-None-Match": etag}
+        response_2 = requests.get(url, headers=headers, timeout=5)
+
+        assert response_2.status_code == 200
+        assert response_2.text == "GOODBYE"
+
+    finally:
+        if os.path.exists(target_file_path):
+            os.remove(target_file_path)
 
 
 if __name__ == "__main__":

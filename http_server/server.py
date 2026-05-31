@@ -63,9 +63,9 @@ class Server:
 
     MAX_HEADERS_SIZE: int = 8192
     MAX_BODY_SIZE: int = 10 * 1024 * 1024 * 1024  # 10 GB
-    BODY_CHUNK_SIZE: int = 4096
+    BODY_CHUNK_SIZE: int = 65536
     HEADER_CHUNK_SIZE: int = 1024
-    DEFAULT_MAX_WORKERS = 10
+    DEFAULT_MAX_WORKERS = 20
 
     def __init__(self, config: Config, file_system: FileSystem) -> None:
         """Инициализирует сетевые параметры сервера, SSL-контекст, подключает файловую систему"""
@@ -74,6 +74,7 @@ class Server:
 
         self.host: str = str(config.server["host"])
         self.port: int = int(config.server["port"])
+        self.request_timeout: float = float(config.server.get("request_timeout", 20.0))
 
         self.logger: logging.Logger = logging.getLogger(f"http_server.{self.__class__.__name__}")
         self.index_file: str = str(config.server.get("index_file", "index.html"))
@@ -137,7 +138,7 @@ class Server:
                                 continue
                             self.active_connections[ip] = connections_per_ip + 1
 
-                        client_sock.settimeout(20.0)
+                        client_sock.settimeout(self.request_timeout)
                         self.logger.info(f"Подключение от {client_addr}")
                         executor.submit(self._handle_client, client_sock, client_addr)
 

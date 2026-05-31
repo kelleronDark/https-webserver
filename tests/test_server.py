@@ -26,6 +26,7 @@ def test_server_process_get_request() -> Generator[None]:
             "port": 8085,
             "root_dir": "tests/",
             "index_file": "index.html",
+            "request_timeout": 15,
             "auth": {"protected_routes": ["/secret"], "users": {"admin": "fucking_password"}},
         },
         "logging": {"level": "INFO", "file": "logs/test_server.log"},
@@ -118,7 +119,7 @@ def test_basic_auth() -> None:
     assert valid_auth_response.status_code == 404
 
 
-def test_post_file_upload() -> None:
+def test_file_chunk_upload() -> None:
     upload_url = "http://127.0.0.1:8085/uploaded_file.txt"
     payload_text = "Content parsed by chunks parsed by chunks parsed by chunks!!!" * 100
     target_file_path = os.path.join(TESTS_DIR, "uploaded_file.txt")
@@ -136,6 +137,42 @@ def test_post_file_upload() -> None:
     finally:
         if os.path.exists(target_file_path):
             os.remove(target_file_path)
+
+
+# def test_large_file_upload() -> None:
+#     filename = "large_file_upload.txt"
+#     file_path = os.path.join(TESTS_DIR, filename)
+#     url = f"http://127.0.0.1:8085/{filename}"
+#
+#     file_size = 30 * 1024 * 1024
+#     chunk_size = 65536
+#     timeout = 15
+#
+#     try:
+#         with open(file_path, "wb") as f:
+#             bytes_written = 0
+#             while bytes_written < file_size:
+#                 to_write = min(file_size - bytes_written, chunk_size)
+#                 f.write(b"6" * to_write)
+#                 bytes_written += to_write
+#
+#         with open(file_path, "rb") as f:
+#             response = requests.post(url, data=f, timeout=timeout)
+#             assert response.status_code == 201
+#
+#         actual_response = requests.get(url, timeout=timeout, stream=True)
+#         assert actual_response.status_code == 200
+#
+#         with open(file_path, "rb") as local_file:
+#             local_chunks = iter(lambda: local_file.read(chunk_size), b"")
+#             server_chunks = actual_response.iter_content(chunk_size=chunk_size)
+#
+#             for local_chunk, server_chunk in zip(local_chunks, server_chunks, strict=True):
+#                 assert local_chunk == server_chunk, "Данные файлов не совпадают"
+#
+#     finally:
+#         if os.path.exists(file_path):
+#             os.remove(file_path)
 
 
 def test_etag_hash_not_modified() -> None:

@@ -95,20 +95,16 @@ class Server:
         self.max_connections_per_ip: int = int(config.server.get("max_connections_per_ip", 3))
         self.connection_lock: threading.Lock = threading.Lock()
         self.active_connections: dict[str, int] = {}
-
-        self.speed_limit: int | None = config.server.get("speed_limit", None)
+        raw_speed_limit: str | int | None = config.server.get("speed_limit", None)
+        self.speed_limit: int | None = int(raw_speed_limit) if raw_speed_limit is not None else None
 
     def server_setup(self) -> socket.socket:
         """Создает, настраивает и подготавливает слушающий TCP-сокет сервера."""
         serv_sock: socket.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM, proto=0)
         serv_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            serv_sock.bind((self.host, self.port))
-            serv_sock.listen(10)
-            return serv_sock
-        except OSError:
-            serv_sock.close()
-            raise
+        serv_sock.bind((self.host, self.port))
+        serv_sock.listen(10)
+        return serv_sock
 
     def start_server(self) -> None:
         """Запускает бесконечный цикл обработки сетевых соединений.
@@ -117,16 +113,17 @@ class Server:
         и передает клиентские сокеты во встроенный пул потоков для изолированной обработки.
         Гарантирует закрытие клиентского сокета при любом исходе сессии."""
         self.logger.info("Запуск сетевых интерфейсов...")
-        try:
-            serv_sock: socket.socket = self.server_setup()
+        serv_sock: socket.socket | None = None
 
+        try:
+            serv_sock = self.server_setup()
             with ThreadPoolExecutor(max_workers=self.DEFAULT_MAX_WORKERS) as executor:
                 while True:
                     try:
                         client_sock, client_addr = serv_sock.accept()
                     except OSError as e:
-                        self.logger.critical(f"Сбой слушающего сокета: {e}")
-                        break
+                        self.logger.critical(f"Временный сбой при приеме соединения: {e}")
+                        continue
 
                     try:
                         ip: str = client_addr[0]
@@ -148,6 +145,10 @@ class Server:
 
         except OSError as e:
             self.logger.critical(f"Работа сервера остановлена из-за ошибки конфигурации: {e}")
+
+        finally:
+            if serv_sock:
+                serv_sock.close()
 
     def _handle_client(self, client_sock: socket.socket, client_addr: tuple[str, int]) -> None:
         """Реализует логику обработки одной HTTPs-сессии для подключенного клиента (в отдельном потоке).
@@ -310,13 +311,14 @@ class Server:
 
         if request.method == "POST":
             content_length: int = int(request.headers.get("content-length", 0))
+            if content_length < 0:
+                raise ValueError("Значение Content-Length не может быть отрицательным")
             if content_length > self.MAX_BODY_SIZE:
                 raise ValueError("Очень большое тело запроса")
 
             body_stream: Iterable[bytes] = self._read_body_stream(
                 request, client_sock, content_length
             )
-
             try:
                 self.file_system.write_file(path, body_stream)
                 send(

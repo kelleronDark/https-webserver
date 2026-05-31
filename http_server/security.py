@@ -58,7 +58,7 @@ class SecurityManager:
 
     def check_authentication(self, request: Request) -> bool:
         """Проверяет, авторизован ли пользователь для данного маршрута."""
-        if not any(request.path.startswith(route) for route in self.protected_routes):
+        if not self._is_protected_path(request.path):
             return True
 
         auth_header: str = request.headers.get("authorization", "")
@@ -84,3 +84,15 @@ class SecurityManager:
 
         self.logger.info(f"Пользователь '{login}' успешно авторизован для {request.path}")
         return True
+
+    def _is_protected_path(self, path: str) -> bool:
+        for route in self.protected_routes:
+            if path == route:
+                return True
+            if route.endswith("/"):
+                if path.startswith(route):
+                    return True
+            else:
+                if path.startswith(route + "/"):
+                    return True
+        return False

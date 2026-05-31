@@ -105,8 +105,7 @@ class FileSystem:
         if web_path.endswith("/") or (path.exists(abs_full_path) and path.isdir(abs_full_path)):
             raise PermissionError(f"Запрещено выполнять POST-запрос на путь директории: {web_path}")
 
-        file_name: str = path.basename(abs_full_path)
-        if file_name == self._index_file:
+        if abs_full_path == path.join(self._abs_root_dir, self._index_file):
             raise PermissionError(f"Запрещено изменять главный индексный файл: {self._index_file}")
 
         target_dir: str = path.dirname(abs_full_path)

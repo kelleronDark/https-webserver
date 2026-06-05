@@ -1,7 +1,8 @@
 import base64
 import binascii
 import logging
-import posixpath
+import os
+import secrets
 import ssl
 from typing import Any
 
@@ -25,7 +26,9 @@ class SecurityManager:
 
     Создаёт защищенный сетевой контекст SSL/TLS и реализует протокол аутентификации Basic Auth."""
 
-    def __init__(self, server_config: dict[str, Any], ssl_config: dict[str, Any]) -> None:
+    def __init__(
+        self, server_config: dict[str, Any], ssl_config: dict[str, Any], abs_root_dir: str
+    ) -> None:
         """Инициализирует менеджер безопасности, кэширует параметры SSL и Basic Auth."""
         self.logger = logging.getLogger(f"http_server.{self.__class__.__name__}")
 
@@ -34,8 +37,12 @@ class SecurityManager:
         self.cert: str | None = ssl_config.get("cert")
 
         auth_data: dict[str, Any] = server_config.get("auth", {})
-        self.protected_routes: list[str] = auth_data.get("protected_routes", [])
         self.users: dict[str, str] = auth_data.get("users", {})
+
+        raw_routes: list[str] = auth_data.get("protected_routes", [])
+        self.protected_routes: list[str] = [
+            os.path.realpath(os.path.join(abs_root_dir, route.lstrip("/"))) for route in raw_routes
+        ]
 
     def get_ssl_context(self) -> ssl.SSLContext | None:
         """Создает и настраивает безопасный контекст SSL/TLS."""
@@ -57,9 +64,9 @@ class SecurityManager:
         except (OSError, KeyError) as e:
             raise SSLCertificateError(f"Не удалось загрузить SSL-сертификаты: {e}") from e  # noqa: RUF001
 
-    def check_authentication(self, request: Request) -> bool:
+    def check_authentication(self, request: Request, abs_file_path: str) -> bool:
         """Проверяет, авторизован ли пользователь для данного маршрута."""
-        if not self._is_protected_path(request.path):
+        if not self._is_protected_path(abs_file_path):
             return True
 
         auth_header: str = request.headers.get("authorization", "")
@@ -78,7 +85,12 @@ class SecurityManager:
             )
 
         login, password = credentials_decoded.split(":", 1)
-        if self.users.get(login) != password:
+
+        correct_password: str | None = self.users.get(login)
+        password_to_compare: str = correct_password or ""
+        passwords_match = secrets.compare_digest(password_to_compare, password)
+
+        if correct_password is None or not passwords_match:
             raise InvalidCredentialsError(
                 f"Неверные логин или пароль для пользователя '{login}' при доступе к {request.path}"
             )
@@ -86,11 +98,15 @@ class SecurityManager:
         self.logger.info(f"Пользователь '{login}' успешно авторизован для {request.path}")
         return True
 
-    def _is_protected_path(self, path: str) -> bool:
-        normalized_path: str = posixpath.normpath(path)
-        path_parts = [p for p in normalized_path.split("/") if p]
-        for route in self.protected_routes:
-            route_parts = [r for r in route.split("/") if r]
-            if path_parts[: len(route_parts)] == route_parts:
-                return True
+    def _is_protected_path(self, abs_file_path: str) -> bool:
+        for protected_route in self.protected_routes:
+            try:
+                if os.path.commonpath([abs_file_path, protected_route]) == protected_route:
+                    return True
+            except ValueError as e:
+                self.logger.warning(
+                    f"Не удалось сравнить пути при проверке авторизации. Файл: '{abs_file_path}', "  # noqa: RUF001
+                    f"Проверяемый маршрут: '{protected_route}'. Ошибка: {e}"
+                )
+                continue
         return False

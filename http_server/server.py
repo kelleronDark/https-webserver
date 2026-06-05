@@ -81,7 +81,7 @@ class Server:
         self.file_system: FileSystem = file_system
 
         ssl_config: dict[str, Any] = config.ssl_config if config.ssl_config else {}
-        self.security = SecurityManager(config.server, ssl_config)
+        self.security = SecurityManager(config.server, ssl_config, self.file_system.abs_root_dir)
         self.use_https: bool = self.security.use_https
 
         try:
@@ -193,7 +193,12 @@ class Server:
             self.logger.info(f"Получен запрос: {request.method} {request.path}")
 
             try:
-                self.security.check_authentication(request)
+                abs_file_path = self.file_system.get_abs_full_path(request.path)
+                self.security.check_authentication(request, abs_file_path)
+            except PermissionError as e:
+                self.logger.warning(f"Попытка обхода директории от {client_addr}: {e}")
+                send(status_code=403, status_text="Forbidden", body="403 Forbidden: Access denied.")
+                return
             except (AuthRequiredError, InvalidCredentialsError) as e:
                 self.logger.warning(f"Ошибка безопасности для {client_addr}: {e}")
 

@@ -40,7 +40,19 @@ class Request:
                 continue
             if ":" in line:
                 key, value = line.split(":", 1)
-                self.headers[key.strip().lower()] = value.strip()
+
+                if key.endswith((" ", "\t")):
+                    raise ValueError("Разделитель заголовка содержит недопустимый пробел")
+
+                key_lower = key.strip().lower()
+                value_stripped = value.strip()
+
+                if key_lower in self.headers:
+                    if key_lower == "content-length":
+                        raise ValueError("Дублирование заголовка Content-Length запрещено")
+                    self.headers[key_lower] += f", {value_stripped}"
+                else:
+                    self.headers[key_lower] = value_stripped
 
     @staticmethod
     def _parse_path_and_query(raw_path: str) -> tuple[str, dict[str, str]]:

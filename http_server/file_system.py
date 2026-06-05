@@ -39,7 +39,7 @@ class FileSystem:
     def __init__(self, root_dir: str, index_file: str) -> None:
         """Инициализирует файловую систему, вычисляет и кэширует путь к корню."""
         self._root_dir: str = root_dir
-        self._abs_root_dir: str = path.realpath(self._root_dir)
+        self.abs_root_dir: str = path.realpath(self._root_dir)
         self._index_file: str = index_file
 
     def read_file(self, web_path: str) -> FileResource:
@@ -49,7 +49,7 @@ class FileSystem:
         ищет индексный файл. Если такого файла нет, генерирует автоиндекс.
         Если путь указывает на файл, рассчитывает его ETag (хэш) по метаданным.
         Работает в потоковом режиме (чтение файла чанками)"""  # noqa: RUF002
-        abs_full_path: str = self._get_abs_full_path(web_path)
+        abs_full_path: str = self.get_abs_full_path(web_path)
 
         if not path.exists(abs_full_path):
             raise FileNotFoundError(f"Файл по пути {abs_full_path} не найден!")
@@ -57,7 +57,7 @@ class FileSystem:
         if path.isdir(abs_full_path):
             potential_index: str = path.join(abs_full_path, self._index_file)
             if path.exists(potential_index) and path.isfile(potential_index):
-                abs_full_path = self._get_abs_full_path(path.join(web_path, self._index_file))
+                abs_full_path = self.get_abs_full_path(path.join(web_path, self._index_file))
             else:
                 html_bytes, content_type = self._generate_autoindex(abs_full_path, web_path)
                 page_hash: str = hashlib.sha256(html_bytes).hexdigest()
@@ -102,12 +102,12 @@ class FileSystem:
         Если необходимые поддиректории отсутствуют, они будут созданы автоматически
         и проверены на вложенность.
         """
-        abs_full_path: str = self._get_abs_full_path(web_path)
+        abs_full_path: str = self.get_abs_full_path(web_path)
 
         if web_path.endswith("/") or (path.exists(abs_full_path) and path.isdir(abs_full_path)):
             raise PermissionError(f"Запрещено выполнять POST-запрос на путь директории: {web_path}")
 
-        if abs_full_path == path.join(self._abs_root_dir, self._index_file):
+        if abs_full_path == path.join(self.abs_root_dir, self._index_file):
             raise PermissionError(f"Запрещено изменять главный индексный файл: {self._index_file}")
 
         target_dir: str = path.dirname(abs_full_path)
@@ -141,7 +141,7 @@ class FileSystem:
             f"<body>\n<h1>Index of {escaped_h1}</h1><hr><table>"
         )
 
-        if abs_full_path != self._abs_root_dir:
+        if abs_full_path != self.abs_root_dir:
             html_rows += '<tr><td><a href="../">../</a></td><td>-</td><td>-</td></tr>\n'
 
         for item in items:
@@ -183,19 +183,24 @@ class FileSystem:
         escaped_object = html.escape(row_object)
         return f'<tr><td><a href="{escaped_object}">{escaped_object}</a></td><td>{date_time}</td><td>{size}</td></tr>\n'
 
-    def _get_abs_full_path(self, web_path: str) -> str:
+    def get_abs_full_path(self, web_path: str) -> str:
         """Проверяет веб-путь на безопасность и преобразует его в абсолютный системный путь"""  # noqa: RUF002
         full_path: str = path.join(self._root_dir, web_path.lstrip("/"))
-        abs_full_path: str = path.realpath(full_path)
 
-        if path.commonpath([abs_full_path, self._abs_root_dir]) != self._abs_root_dir:
-            raise PermissionError(f"Обнаружена попытка обхода директории: {abs_full_path}")
+        try:
+            abs_full_path: str = path.realpath(full_path)
+            if path.commonpath([abs_full_path, self.abs_root_dir]) != self.abs_root_dir:
+                raise PermissionError(f"Обнаружена попытка обхода директории: {abs_full_path}")
+        except ValueError as e:
+            if "null byte" in str(e):
+                raise ValueError(f"Недопустимые символы в URL-пути: {e}") from e
+            raise PermissionError(f"Невозможно подтвердить безопасность пути: {full_path}") from e
 
         return abs_full_path
 
     def _exceeds_max_depth(self, target_dir: str) -> bool:
         """Проверяет, превышает ли глубина целевой директории установленный лимит."""
-        rel_path: str = path.relpath(target_dir, self._abs_root_dir)
+        rel_path: str = path.relpath(target_dir, self.abs_root_dir)
         rel_path_parts: list[str] = rel_path.split(path.sep)
 
         clean_parts: list[str] = [part for part in rel_path_parts if part and part != "."]
